@@ -1,0 +1,47 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  # Job 1: build and type-check both apps. Catches errors before we deploy.
+  build:
+    name: Build & type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Backend — install & type-check
+        working-directory: ./server
+        run: |
+          npm install
+          npm run typecheck
+
+      - name: Frontend — install & build
+        working-directory: ./client
+        run: |
+          npm install
+          npm run build
+
+  # Job 2: deploy to the EC2 server. Only runs if "build" succeeds.
+  deploy:
+    name: Deploy to EC2
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            cd ~/expense-tracker-
+            git pull origin main
+            sudo docker compose -f docker-compose.prod.yml up -d --build
+            sudo docker image prune -f
