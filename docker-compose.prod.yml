@@ -1,0 +1,41 @@
+services:
+  # PostgreSQL — internal only (no host port published), data persisted in a volume.
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: expense_tracker
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./server/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d expense_tracker"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Express API — internal only; the web service reaches it as "api:4000".
+  api:
+    build: ./server
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@db:5432/expense_tracker
+      JWT_SECRET: ${JWT_SECRET}
+      PORT: 4000
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # nginx serves the React app on port 80 and proxies /api to the API.
+  web:
+    build: ./client
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:

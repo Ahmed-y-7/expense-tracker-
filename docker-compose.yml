@@ -1,0 +1,46 @@
+services:
+  # PostgreSQL database
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: expense_tracker
+    ports:
+      # Host 5433 -> container 5432, so it won't clash with the PostgreSQL
+      # you installed locally (which uses 5432).
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # On first startup (empty data dir), Postgres runs any *.sql here.
+      - ./server/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d expense_tracker"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Express API
+  api:
+    build: ./server
+    environment:
+      # "db" is this service's hostname on the compose network.
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/expense_tracker
+      JWT_SECRET: docker_dev_secret_change_me
+      PORT: 4000
+    ports:
+      - "4000:4000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # React app served by nginx (also proxies /api to the api service)
+  web:
+    build: ./client
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
